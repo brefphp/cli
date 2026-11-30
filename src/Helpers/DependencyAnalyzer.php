@@ -8,6 +8,37 @@ use JsonException;
 class DependencyAnalyzer
 {
     /**
+     * Warns when `vendor/` contains the development dependencies: they would be deployed.
+     *
+     * @return string[]
+     */
+    public static function analyzeDevDependencies(string $vendorDir = 'vendor'): array
+    {
+        // Composer 2 records whether the dev dependencies were installed
+        $installedJson = @file_get_contents($vendorDir . '/composer/installed.json');
+        if ($installedJson === false) {
+            return [];
+        }
+        try {
+            $installed = json_decode($installedJson, true, 512, JSON_THROW_ON_ERROR);
+        } catch (JsonException) {
+            return [];
+        }
+        if (! is_array($installed) || ($installed['dev'] ?? false) !== true) {
+            return [];
+        }
+        $devPackages = $installed['dev-package-names'] ?? [];
+        if (! is_array($devPackages) || $devPackages === []) {
+            return [];
+        }
+
+        return [sprintf(
+            'Development dependencies are installed (%d packages in vendor/) and will be deployed. Run `composer install --no-dev --optimize-autoloader` before deploying.',
+            count($devPackages),
+        )];
+    }
+
+    /**
      * @return string[]
      */
     public static function analyzeComposerDependencies(string $composerJsonPath = 'composer.json'): array
