@@ -68,7 +68,10 @@ class Deploy extends ApplicationCommand
             sprintf("Deploying %s to environment %s", Styles::bold($appName), Styles::bold($environment)),
         ]);
 
-        $dependencyWarnings = DependencyAnalyzer::analyzeComposerDependencies();
+        $dependencyWarnings = [
+            ...DependencyAnalyzer::analyzeDevDependencies(),
+            ...DependencyAnalyzer::analyzeComposerDependencies(),
+        ];
         if (!empty($dependencyWarnings)) {
             IO::writeln('');
             foreach ($dependencyWarnings as $warning) {
