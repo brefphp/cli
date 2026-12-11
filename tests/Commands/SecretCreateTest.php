@@ -97,6 +97,40 @@ class SecretCreateTest extends CommandTestCase
         ]);
     }
 
+    public function test_a_bref_php_environment_says_how_to_apply_the_secret(): void
+    {
+        $output = $this->createSecret(['--app' => 'shop', '--team' => 'acme', '--env' => 'prod'], [
+            '/api/v1/environments/find' => $this->environment(),
+            '/api/v1/secrets' => $this->json(['secret_path' => '/shop/prod/APP_KEY', 'redeploy_environment_id' => 12], 201),
+        ]);
+
+        $this->assertStringContainsString('Redeploy the environment to apply the secret: bref redeploy --env=prod', $output);
+        $this->assertNotContains('/api/v1/environments/12/redeploy', $this->requests);
+    }
+
+    public function test_the_redeploy_option_redeploys_a_bref_php_environment(): void
+    {
+        $output = $this->createSecret(['--app' => 'shop', '--team' => 'acme', '--env' => 'prod', '--redeploy' => true], [
+            '/api/v1/environments/find' => $this->environment(),
+            '/api/v1/secrets' => $this->json(['secret_path' => '/shop/prod/APP_KEY', 'redeploy_environment_id' => 12], 201),
+            '/api/v1/environments/12/redeploy' => $this->json(['deploymentId' => 40, 'message' => 'deploying', 'url' => 'https://bref.cloud/d/40'], 201),
+            '/api/v1/deployments/40' => $this->deployment('success', 'deployed'),
+        ]);
+
+        $this->assertContains('/api/v1/environments/12/redeploy', $this->requests);
+        $this->assertStringContainsString('deployed', $output);
+    }
+
+    public function test_a_serverless_yml_environment_is_not_redeployed(): void
+    {
+        $output = $this->createSecret(['--app' => 'shop', '--team' => 'acme', '--env' => 'prod', '--redeploy' => true], [
+            '/api/v1/environments/find' => $this->environment(),
+            '/api/v1/secrets' => $this->json(['secret_path' => '/shop/prod/APP_KEY', 'redeploy_environment_id' => null], 201),
+        ]);
+
+        $this->assertStringNotContainsString('redeploy', strtolower($output));
+    }
+
     /**
      * @param array<string, mixed> $options
      * @param array<string, mixed> $routes

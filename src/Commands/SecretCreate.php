@@ -4,12 +4,15 @@ namespace Bref\Cli\Commands;
 
 use Bref\Cli\BrefCloudClient;
 use Bref\Cli\Cli\IO;
+use Bref\Cli\Cli\OutputMode;
+use Bref\Cli\Cli\Styles;
 use Exception;
 use Symfony\Component\Console\Input\InputArgument;
 use Symfony\Component\Console\Input\InputInterface;
 use Symfony\Component\Console\Input\InputOption;
 use Symfony\Component\Console\Output\OutputInterface;
 use Symfony\Component\Console\Question\ChoiceQuestion;
+use Symfony\Component\Console\Question\ConfirmationQuestion;
 use Symfony\Component\Console\Question\Question;
 use Symfony\Contracts\HttpClient\Exception\HttpExceptionInterface;
 
@@ -30,7 +33,8 @@ class SecretCreate extends ApplicationCommand
             ->addArgument('value', InputArgument::OPTIONAL, 'The secret value')
             ->addOption('app', null, InputOption::VALUE_REQUIRED, 'The app name (if no config file exists)')
             ->addOption('aws-account', null, InputOption::VALUE_REQUIRED, 'The name of the AWS account in Bref Cloud, if the environment is not deployed yet (default: the team\'s only AWS account)')
-            ->addOption('region', null, InputOption::VALUE_REQUIRED, 'The AWS region, if the environment is not deployed yet (default: the region in the config file)');
+            ->addOption('region', null, InputOption::VALUE_REQUIRED, 'The AWS region, if the environment is not deployed yet (default: the region in the config file)')
+            ->addOption('redeploy', null, InputOption::VALUE_NONE, 'Redeploy the environment to apply the secret, without asking (bref.php applications)');
 
         parent::configure();
     }
@@ -112,10 +116,27 @@ class SecretCreate extends ApplicationCommand
         }
 
         IO::spin('Creating secret');
-        $brefCloud->createSecret($teamId, $appName, $environment, $name, $value, $awsAccountId, $region);
+        $secret = $brefCloud->createSecret($teamId, $appName, $environment, $name, $value, $awsAccountId, $region);
         IO::spinSuccess('Secret created');
 
-        return 0;
+        // `bref.php` environments read their secrets when deploying
+        $redeployEnvironmentId = $secret['redeploy_environment_id'] ?? null;
+        if ($redeployEnvironmentId === null) {
+            return 0;
+        }
+        if (! $input->getOption('redeploy')) {
+            if (! $input->isInteractive() || OutputMode::isAgent()) {
+                IO::writeln(['', Styles::gray("Redeploy the environment to apply the secret: bref redeploy --env=$environment")]);
+                return 0;
+            }
+            IO::writeln('');
+            if (! IO::ask(new ConfirmationQuestion('Redeploy the environment now to apply the secret? [Y/n] ', true))) {
+                return 0;
+            }
+        }
+
+        IO::writeln('');
+        return Redeploy::redeploy($brefCloud, $redeployEnvironmentId, $appName, $environment);
     }
 
     /**
