@@ -14,8 +14,10 @@ use Amp\Process\ProcessException;
 use Bref\Cli\BrefCloudClient;
 use Bref\Cli\Cli\IO;
 use Bref\Cli\Cli\Styles;
+use Bref\Cli\Components\DeploymentProgress;
 use Bref\Cli\Components\ServerlessFramework;
 use Bref\Cli\Helpers\DependencyAnalyzer;
+use Revolt\EventLoop;
 use Exception;
 use Symfony\Component\Console\Input\InputInterface;
 use Symfony\Component\Console\Input\InputOption;
@@ -128,9 +130,7 @@ class Deploy extends ApplicationCommand
             try {
                 // Upload artifacts
                 if (isset($deployment['packageUrls'])) {
-                    $brefCloud->pushDeploymentLogs($deploymentId, 'Packaging and uploading artifacts');
-
-                    $this->uploadArtifacts($config, $deployment['packageUrls']);
+                    $this->uploadArtifacts($config, $deployment['packageUrls'], $brefCloud, $deploymentId);
                 }
 
                 // Start the deployment now that the artifacts are uploaded
@@ -146,66 +146,7 @@ class Deploy extends ApplicationCommand
             }
         }
 
-        // A deployment can wait for another one of the same environment before it starts:
-        // the timeout only counts from the moment it no longer waits
-        $timeout = 15 * 60;
-        $deadline = time() + $timeout;
-        $deployLogs = [];
-        $spinnerMessage = null;
-
-        while (time() < $deadline) {
-            $deployment = $brefCloud->getDeployment($deploymentId);
-
-            if ($deployment['status'] === 'deploying') {
-                if ($deployment['message'] === 'waiting') {
-                    $deadline = time() + $timeout;
-                }
-                // E.g. "waiting" while another deployment of the environment runs
-                if ($deployment['message'] !== $spinnerMessage) {
-                    $spinnerMessage = $deployment['message'];
-                    IO::spin($spinnerMessage);
-                }
-            }
-
-            // Logs
-            if (! $isServerlessFrameworkDeploy) {
-                // Diff between all the deployment logs and the ones we already know about
-                $newLogs = array_slice($deployment['logs'], count($deployLogs));
-                IO::verbose(array_map(fn ($record) => $record['line'], $newLogs));
-                $deployLogs = $deployment['logs'];
-            }
-
-            if ($deployment['status'] === 'success') {
-                IO::spinSuccess($deployment['message'], $deployment['app_url'] ?? null);
-                return 0;
-            }
-            // Superseded by a newer deployment of the environment, which is not an error
-            if ($deployment['status'] === 'canceled') {
-                IO::spinSuccess($deployment['message']);
-                IO::writeln([
-                    Styles::gray($deployment['error_message'] ?? 'The deployment was canceled'),
-                    '',
-                    Styles::gray('Deployment logs: ' . $deployment['url']),
-                ]);
-                return 0;
-            }
-            if ($deployment['status'] === 'failed') {
-                IO::spinError($deployment['message']);
-                IO::writeln([
-                    Styles::bold(Styles::red($deployment['error_message'] ?? 'Unknown error')),
-                    '',
-                    Styles::gray('Deployment logs: ' . $deployment['url']),
-                ]);
-                return 1;
-            }
-
-            delay(1);
-        }
-
-        IO::spinError('timeout');
-        IO::writeln(['', Styles::gray('Deployment logs: ' . $deployment['url'])]);
-
-        throw new Exception('Deployment timed out after 15 minutes');
+        return (new DeploymentProgress($brefCloud))->follow($deploymentId, logs: ! $isServerlessFrameworkDeploy);
     }
 
     /**
@@ -277,24 +218,53 @@ class Deploy extends ApplicationCommand
      * @param array{name: string, team: string, type: string, packages?: mixed} $config
      * @param array<string, string> $packageUrls Map of package ID to pre-signed URL
      */
-    private function uploadArtifacts(array $config, array $packageUrls): void
+    private function uploadArtifacts(array $config, array $packageUrls, BrefCloudClient $brefCloud, int $deploymentId): void
     {
         if (! isset($config['packages'])) return;
         if (! is_array($config['packages'])) return;
         if (empty($config['packages'])) return;
 
-        IO::spin('packaging');
-
-        $archivePaths = [];
-        foreach ($packageUrls as $id => $url) {
-            $package = $config['packages'][$id] ?? null;
-            if (! is_array($package) || ! isset($package['path'], $package['patterns']) || ! is_string($package['path']) || ! is_array($package['patterns'])) {
-                throw new Exception("Invalid package configuration for '$id'");
+        // Bref Cloud fails a deployment that shows no activity for a few minutes while it waits for
+        // the packages (the CLI was stopped): log regularly so that a slow upload is not mistaken for that
+        $step = 'Packaging the code';
+        $brefCloud->pushDeploymentLogs($deploymentId, $step);
+        $heartbeat = EventLoop::repeat(30, function () use ($brefCloud, $deploymentId, &$step) {
+            try {
+                $brefCloud->pushDeploymentLogs($deploymentId, "$step (still running)");
+            } catch (Throwable $e) {
+                IO::verbose('Could not send the deployment logs: ' . $e->getMessage());
             }
-            $patterns = array_values(array_filter($package['patterns'], 'is_string'));
-            $archivePaths[$id] = $this->packageArtifact($id, $package['path'], $patterns);
-        }
+        });
 
+        try {
+            IO::spin('packaging');
+
+            $archivePaths = [];
+            foreach ($packageUrls as $id => $url) {
+                $package = $config['packages'][$id] ?? null;
+                if (! is_array($package) || ! isset($package['path'], $package['patterns']) || ! is_string($package['path']) || ! is_array($package['patterns'])) {
+                    throw new Exception("Invalid package configuration for '$id'");
+                }
+                $patterns = array_values(array_filter($package['patterns'], 'is_string'));
+                $archivePaths[$id] = $this->packageArtifact($id, $package['path'], $patterns);
+            }
+
+            $size = array_sum(array_map(fn(string $path) => (int) filesize($path), $archivePaths));
+            $step = sprintf('Uploading the packages (%d MB)', round($size / 1024 / 1024));
+            $brefCloud->pushDeploymentLogs($deploymentId, $step);
+
+            $this->uploadArchives($archivePaths, $packageUrls);
+        } finally {
+            EventLoop::cancel($heartbeat);
+        }
+    }
+
+    /**
+     * @param array<string, string> $archivePaths
+     * @param array<string, string> $packageUrls
+     */
+    private function uploadArchives(array $archivePaths, array $packageUrls): void
+    {
         IO::spin('uploading');
 
         $timeout = 120;
