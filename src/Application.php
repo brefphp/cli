@@ -33,6 +33,7 @@ class Application extends \Symfony\Component\Console\Application
         $this->safeAddCommand(new Commands\Cloud);
         $this->safeAddCommand(new Commands\Tinker);
         $this->safeAddCommand(new Commands\SecretCreate);
+        $this->safeAddCommand(new Commands\Redeploy);
         $this->safeAddCommand(new Commands\Logs);
         $this->safeAddCommand(new Commands\Deployments);
         $this->safeAddCommand(new Commands\DeploymentsShow);

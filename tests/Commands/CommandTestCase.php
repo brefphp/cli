@@ -82,4 +82,14 @@ abstract class CommandTestCase extends TestCase
     {
         return ['id' => 12, 'name' => 'prod', 'region' => 'us-east-1', 'url' => null, 'outputs' => [], 'app' => ['id' => 3, 'name' => 'shop'], 'aws_account_id' => 1];
     }
+
+    /**
+     * A deployment as Bref Cloud returns it to the CLI.
+     *
+     * @return array<string, mixed>
+     */
+    protected function deployment(string $status, string $message, ?string $errorMessage = null): array
+    {
+        return ['status' => $status, 'message' => $message, 'error_message' => $errorMessage, 'url' => 'https://bref.cloud/d/40', 'app_url' => null, 'logs' => []];
+    }
 }

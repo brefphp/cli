@@ -429,7 +429,15 @@ class BrefCloudClient
         ]);
     }
 
-    public function createSecret(int $teamId, string $appName, string $environmentName, string $name, string $value, ?int $awsAccountId = null, ?string $region = null): void
+    /**
+     * @return array{secret_path: string, redeploy_environment_id?: int|null} `redeploy_environment_id` is set when
+     *     the environment reads its secrets when deploying (`bref.php`): redeploying it applies the secret.
+     *     Bref Cloud added it later.
+     *
+     * @throws HttpExceptionInterface
+     * @throws ExceptionInterface
+     */
+    public function createSecret(int $teamId, string $appName, string $environmentName, string $name, string $value, ?int $awsAccountId = null, ?string $region = null): array
     {
         $body = [
             'team_id' => $teamId,
@@ -444,8 +452,27 @@ class BrefCloudClient
         if ($region !== null) {
             $body['region'] = $region;
         }
-        $this->client->request('POST', '/api/v1/secrets', [
+        /** @var array{secret_path: string, redeploy_environment_id?: int|null} $result */
+        $result = $this->client->request('POST', '/api/v1/secrets', [
             'json' => $body,
-        ]);
+        ])->toArray();
+
+        return $result;
+    }
+
+    /**
+     * Deploy the last successful deployment of a `bref.php` environment again, e.g. to apply changed secrets.
+     *
+     * @return array{deploymentId: int, message: string, url: string}
+     *
+     * @throws HttpExceptionInterface
+     * @throws ExceptionInterface
+     */
+    public function redeployEnvironment(int $environmentId): array
+    {
+        /** @var array{deploymentId: int, message: string, url: string} $result */
+        $result = $this->client->request('POST', "/api/v1/environments/$environmentId/redeploy")->toArray();
+
+        return $result;
     }
 }
