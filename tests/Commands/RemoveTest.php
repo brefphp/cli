@@ -4,6 +4,7 @@ namespace Bref\Cli\Test\Commands;
 
 use Bref\Cli\Cli\IO;
 use Bref\Cli\Commands\Remove;
+use Exception;
 use Symfony\Component\Console\Input\ArrayInput;
 use Symfony\Component\Console\Output\BufferedOutput;
 
@@ -24,6 +25,23 @@ class RemoveTest extends CommandTestCase
 
         $this->remove([], ['--delete-secrets' => true]);
         $this->assertSame(['delete_secrets' => true], $this->requestBodies['/api/v1/environments/12']);
+    }
+
+    public function test_the_default_environment_of_bref_php_is_not_removed_without_the_env_option(): void
+    {
+        $configFile = sys_get_temp_dir() . '/bref-cli-test-' . bin2hex(random_bytes(4)) . '.php';
+        file_put_contents($configFile, '<?php echo json_encode(["team" => "acme", "environment" => "prod", "apps" => [["name" => "shop", "type" => "laravel"]]]);');
+        $input = new ArrayInput(['--config' => $configFile]);
+        $output = new BufferedOutput;
+        IO::init($input, $output);
+
+        try {
+            $this->expectException(Exception::class);
+            $this->expectExceptionMessage('Set the environment to remove with the --env option: --env=prod');
+            (new Remove($this->brefCloud([])))->run($input, $output);
+        } finally {
+            unlink($configFile);
+        }
     }
 
     public function test_bref_cloud_may_return_no_message(): void
