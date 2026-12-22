@@ -3,7 +3,6 @@
 namespace Bref\Cli\Test;
 
 use Bref\Cli\Config;
-use Exception;
 use PHPUnit\Framework\TestCase;
 
 class ConfigTest extends TestCase
@@ -32,15 +31,6 @@ class ConfigTest extends TestCase
         self::assertSame(['name' => 'shop', 'type' => 'laravel', 'packages' => [], 'team' => 'acme'], $result['config']);
 
         self::assertSame('prod', Config::load($this->file, 'prod', null)['environment']);
-    }
-
-    public function test_the_env_option_is_required_when_bref_php_has_no_default_environment(): void
-    {
-        $this->write('bref.php', '<?php throw new RuntimeException("The environment must be set: use the `--env` option");');
-
-        $this->expectException(Exception::class);
-        $this->expectExceptionMessageMatches('/^Set the environment with the --env option, e.g. --env=prod, or set a default environment at the top of "[^"]+": Cloud::defaultEnvironment\(\'dev\'\);$/');
-        Config::load($this->file, null, null);
     }
 
     public function test_serverless_yml_applications_deploy_dev_by_default(): void

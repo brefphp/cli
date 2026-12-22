@@ -13,7 +13,7 @@ class ApplicationCommand extends Command
     protected function configure(): void
     {
         $this
-            ->addOption('env', 'e', InputOption::VALUE_REQUIRED, 'The environment (default: dev, or the default environment of bref.php)')
+            ->addOption('env', 'e', InputOption::VALUE_REQUIRED, 'The environment (default: dev, unless bref.php sets another default)')
             ->addOption('config', 'c', InputOption::VALUE_REQUIRED, 'The location of the configuration file to use')
             ->addOption('team', null, InputOption::VALUE_REQUIRED, 'Override the team');
     }

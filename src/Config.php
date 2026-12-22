@@ -9,7 +9,7 @@ use Symfony\Component\Yaml\Yaml;
 
 class Config
 {
-    /** The environment without the `--env` option. `bref.php` files set their own with `Cloud::defaultEnvironment()`. */
+    /** The environment without the `--env` option. `bref.php` files can set another one with `Cloud::defaultEnvironment()`. */
     public const DEFAULT_ENVIRONMENT = 'dev';
 
     /**
@@ -130,10 +130,6 @@ class Config
         }
         $process->run();
         if ($process->getExitCode() !== 0) {
-            // The error of `Bref\Cloud::environment()`, without the PHP stack trace
-            if (! $environment && str_contains($process->getOutput() . $process->getErrorOutput(), 'The environment must be set')) {
-                throw new Exception("Set the environment with the --env option, e.g. --env=prod, or set a default environment at the top of \"$file\": Cloud::defaultEnvironment('dev');");
-            }
             throw new Exception('The "bref.php" file failed to execute: ' . $process->getOutput() . $process->getErrorOutput());
         }
         $output = $process->getOutput();
