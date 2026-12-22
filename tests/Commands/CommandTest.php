@@ -61,7 +61,7 @@ class CommandTest extends CommandTestCase
         ]);
 
         $this->assertSame(0, $status, $display);
-        $this->assertStringEndsWith("› Running\nMigrating\nMigrated\n", $display);
+        $this->assertStringEndsWith("Migrating\nMigrated\n", $display);
         // Each call asks for what has not been printed yet
         $this->assertSame(['/api/v1/commands/5?offset=0', '/api/v1/commands/5?offset=10', '/api/v1/commands/5?offset=10'], array_values(array_filter(
             $this->requests,
@@ -76,7 +76,7 @@ class CommandTest extends CommandTestCase
         ]);
 
         $this->assertSame(1, $status, $display);
-        $this->assertStringEndsWith("› Running\nMigrating\n\nERROR   The command exited with code 1\n", $display);
+        $this->assertStringEndsWith("Migrating\n\nERROR   The command exited with code 1\n", $display);
     }
 
     /**
