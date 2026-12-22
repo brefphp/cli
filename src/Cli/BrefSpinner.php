@@ -62,6 +62,11 @@ class BrefSpinner
         });
     }
 
+    public function message(): string
+    {
+        return $this->message;
+    }
+
     public function setMessage(string $message): void
     {
         $this->message = $message;

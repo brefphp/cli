@@ -62,6 +62,29 @@ class IOTest extends TestCase
         $this->assertStringContainsString('running', $display);
     }
 
+    /**
+     * Without a terminal (CI, a piped output...), the lines of the spinner stay in the output.
+     */
+    public function test_each_step_is_printed_once_when_not_interactive(): void
+    {
+        $output = new BufferedOutput(decorated: false);
+        IO::init(new ArrayInput([]), $output);
+
+        IO::spin('packaging');
+        IO::spin('deploying');
+        IO::spin('deploying');
+        IO::verbose('Starting deployment');
+        IO::spinSuccess('deployed');
+
+        $this->assertSame(<<<'TEXT'
+             ⠷ packaging › 0s
+             ⠷ deploying › 0s
+            › Starting deployment
+             ⠷ deployed › 0s
+
+            TEXT, preg_replace('/\d+s$/m', '0s', trim($output->fetch(), "\n")) . "\n");
+    }
+
     public function test_the_spinner_keeps_colors_when_decorated(): void
     {
         $output = new BufferedOutput(decorated: true);

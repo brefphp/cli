@@ -250,7 +250,7 @@ class Deploy extends ApplicationCommand
             }
 
             $size = array_sum(array_map(fn(string $path) => (int) filesize($path), $archivePaths));
-            $step = sprintf('Uploading the packages (%d MB)', round($size / 1024 / 1024));
+            $step = sprintf('Uploading the packages (%s)', self::formatSize($size));
             $brefCloud->pushDeploymentLogs($deploymentId, $step);
 
             $this->uploadArchives($archivePaths, $packageUrls);
@@ -282,9 +282,9 @@ class Deploy extends ApplicationCommand
                 $url = $packageUrls[$id];
 
                 IO::verbose(sprintf(
-                    'Uploading %s (%d MB)',
+                    'Uploading %s (%s)',
                     $archivePath,
-                    round(((float) filesize($archivePath)) / 1024. / 1024., 1)
+                    self::formatSize((int) filesize($archivePath)),
                 ));
 
                 $request = new Request($url, 'PUT', StreamedContent::fromFile($archivePath));
@@ -303,6 +303,16 @@ class Deploy extends ApplicationCommand
                 @unlink($archivePath);
             }
         }
+    }
+
+    /**
+     * E.g. `12 MB`, or `350 KB` under 1 MB.
+     */
+    private static function formatSize(int $bytes): string
+    {
+        $kilobytes = (int) ceil($bytes / 1024);
+
+        return $kilobytes < 1024 ? "$kilobytes KB" : round($kilobytes / 1024) . ' MB';
     }
 
     /**

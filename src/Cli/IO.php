@@ -140,12 +140,20 @@ class IO
 
         if (! self::$spinner) {
             self::$spinner = new BrefSpinner(self::$output, $message);
+        } elseif (self::$spinner->message() === $message) {
+            // The same step continues
+            return;
         } else {
             self::$spinner->setMessage($message);
         }
 
         // Also log to verbose logs
-        self::verbose(ucfirst($message));
+        if (self::isInteractive()) {
+            self::verbose(ucfirst($message));
+        } else {
+            // The spinner already printed the message on its own line, and it stays there
+            self::writeToLogsFile(ucfirst($message));
+        }
     }
 
     public static function spinError(string $message = 'error'): void
