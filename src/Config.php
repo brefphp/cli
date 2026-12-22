@@ -9,11 +9,32 @@ use Symfony\Component\Yaml\Yaml;
 
 class Config
 {
+    /** The environment without the `--env` option. `bref.php` files set their own with `Cloud::defaultEnvironment()`. */
+    public const DEFAULT_ENVIRONMENT = 'dev';
+
     /**
-     * @return array{name: string, team: string, type: string, region?: string|null}
+     * @param string|null $environment The `--env` option, null when it is not set.
+     * @return array{environment: string, config: array{name: string, team: string, type: string, region?: string|null}}
      * @throws Exception
      */
-    public static function loadConfig(?string $fileName, ?string $environment, ?string $overrideTeam): array
+    public static function load(?string $fileName, ?string $environment, ?string $overrideTeam): array
+    {
+        $config = self::loadConfig($fileName, $environment, $overrideTeam);
+        // Only `bref.php` files return one. Not part of the configuration sent to Bref Cloud
+        $configEnvironment = $config['environment'] ?? null;
+        unset($config['environment']);
+
+        return [
+            'environment' => $environment ?? (is_string($configEnvironment) ? $configEnvironment : self::DEFAULT_ENVIRONMENT),
+            'config' => $config,
+        ];
+    }
+
+    /**
+     * @return array{name: string, team: string, type: string, region?: string|null, environment?: mixed}
+     * @throws Exception
+     */
+    private static function loadConfig(?string $fileName, ?string $environment, ?string $overrideTeam): array
     {
         if ($fileName) {
             $fileExtension = pathinfo($fileName, PATHINFO_EXTENSION);
@@ -86,7 +107,7 @@ class Config
     }
 
     /**
-     * @return array{name: string, team: string, type: string, region?: string|null}
+     * @return array{name: string, team: string, type: string, region?: string|null, environment?: mixed}
      */
     private static function loadBrefConfig(string $fileName, ?string $environment, ?string $overrideTeam): array
     {
@@ -109,6 +130,10 @@ class Config
         }
         $process->run();
         if ($process->getExitCode() !== 0) {
+            // The error of `Bref\Cloud::environment()`, without the PHP stack trace
+            if (! $environment && str_contains($process->getOutput() . $process->getErrorOutput(), 'The environment must be set')) {
+                throw new Exception("Set the environment with the --env option, e.g. --env=prod, or set a default environment at the top of \"$file\": Cloud::defaultEnvironment('dev');");
+            }
             throw new Exception('The "bref.php" file failed to execute: ' . $process->getOutput() . $process->getErrorOutput());
         }
         $output = $process->getOutput();
@@ -131,6 +156,7 @@ class Config
             $config = [
                 ...$config['apps'][0],
                 'packages' => $config['packages'] ?? null,
+                'environment' => $config['environment'] ?? null,
                 'team' => $overrideTeam ?: ($config['team'] ?? ''),
             ];
         }

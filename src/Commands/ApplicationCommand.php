@@ -13,7 +13,7 @@ class ApplicationCommand extends Command
     protected function configure(): void
     {
         $this
-            ->addOption('env', 'e', InputOption::VALUE_REQUIRED, 'The environment', 'dev')
+            ->addOption('env', 'e', InputOption::VALUE_REQUIRED, 'The environment (default: dev, or the default environment of bref.php)')
             ->addOption('config', 'c', InputOption::VALUE_REQUIRED, 'The location of the configuration file to use')
             ->addOption('team', null, InputOption::VALUE_REQUIRED, 'Override the team');
     }
@@ -29,13 +29,13 @@ class ApplicationCommand extends Command
      */
     protected function parseStandardOptions(InputInterface $input): array
     {
-        /** @var string $environment */
+        /** @var string|null $environment */
         $environment = $input->getOption('env');
         /** @var string|null $configFileName */
         $configFileName = $input->getOption('config');
         /** @var string|null $overrideTeam */
         $overrideTeam = $input->getOption('team');
-        $config = Config::loadConfig($configFileName, $environment, $overrideTeam);
+        ['environment' => $environment, 'config' => $config] = Config::load($configFileName, $environment, $overrideTeam);
 
         return [
             'appName' => $config['name'],
@@ -55,21 +55,22 @@ class ApplicationCommand extends Command
      */
     protected function parseEnvironmentOptions(InputInterface $input): array
     {
-        /** @var string $environment */
-        $environment = $input->getOption('env');
         $app = $input->getOption('app');
         $app = is_string($app) && $app !== '' ? $app : null;
         $team = $input->getOption('team');
         $team = is_string($team) && $team !== '' ? $team : null;
 
         if ($app && $team) {
+            /** @var string $environment */
+            $environment = $input->getOption('env') ?? Config::DEFAULT_ENVIRONMENT;
+
             return ['appName' => $app, 'environmentName' => $environment, 'team' => $team, 'region' => null];
         }
 
         if (! $input->getOption('config') && ! is_file('bref.php') && ! is_file('serverless.yml')) {
             throw new Exception('No "bref.php" or "serverless.yml" file in the current directory: run the command in the project directory, or set the application with the --app and --team options.');
         }
-        ['appName' => $appName, 'team' => $configTeam, 'config' => $config] = $this->parseStandardOptions($input);
+        ['appName' => $appName, 'environmentName' => $environment, 'team' => $configTeam, 'config' => $config] = $this->parseStandardOptions($input);
         $region = $config['region'] ?? null;
 
         return [
