@@ -55,10 +55,10 @@ class ContainerImageTest extends TestCase
 
     public function test_shows_the_error_of_docker(): void
     {
-        $this->fakeDocker('echo "COPY failed: file not found" >&2; exit 1');
+        $this->fakeDocker('echo "Step 1"; echo "COPY failed: file not found" >&2; exit 1');
 
         $this->expectException(Exception::class);
-        $this->expectExceptionMessage("The container image could not be built:\nCOPY failed: file not found");
+        $this->expectExceptionMessage("The container image could not be built: COPY failed: file not found\n\nStep 1");
         (new ContainerImage)->build(self::IMAGE, '/app', '/app/Dockerfile');
     }
 

@@ -111,7 +111,8 @@ class ContainerImage
         }
         if ($exitCode !== 0) {
             $lines = array_slice(explode("\n", trim($output)), -self::ERROR_LINES);
-            throw new Exception("$error:\n" . implode("\n", $lines));
+            // The last line is the error: first, for where Bref Cloud only shows the beginning of the message
+            throw new Exception("$error: " . end($lines) . "\n\n" . implode("\n", $lines));
         }
     }
 }
