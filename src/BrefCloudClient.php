@@ -461,17 +461,19 @@ class BrefCloudClient
     }
 
     /**
-     * Deploy the last successful deployment of a `bref.php` environment again, e.g. to apply changed secrets.
+     * Deploy a deployment of a `bref.php` environment again: the last successful one by default, e.g. to apply changed secrets.
      *
      * @return array{deploymentId: int, message: string, url: string}
      *
      * @throws HttpExceptionInterface
      * @throws ExceptionInterface
      */
-    public function redeployEnvironment(int $environmentId): array
+    public function redeployEnvironment(int $environmentId, ?int $deploymentId = null): array
     {
         /** @var array{deploymentId: int, message: string, url: string} $result */
-        $result = $this->client->request('POST', "/api/v1/environments/$environmentId/redeploy")->toArray();
+        $result = $this->client->request('POST', "/api/v1/environments/$environmentId/redeploy", [
+            'json' => ['deployment' => $deploymentId],
+        ])->toArray();
 
         return $result;
     }
