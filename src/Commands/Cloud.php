@@ -21,17 +21,17 @@ class Cloud extends \Symfony\Component\Console\Command\Command
             ->setName('cloud')
             ->setDescription('Open the Bref Cloud dashboard')
             ->addOption('config', 'c', InputOption::VALUE_REQUIRED, 'The location of the configuration file to use')
-            ->addOption('env', 'e', InputOption::VALUE_REQUIRED, 'The environment', 'dev');
+            ->addOption('env', 'e', InputOption::VALUE_REQUIRED, 'The environment (default: dev, unless bref.php sets another default)');
     }
 
     protected function execute(InputInterface $input, OutputInterface $output): int
     {
         /** @var string|null $configFileName */
         $configFileName = $input->getOption('config');
-        /** @var string $environment */
+        /** @var string|null $environment */
         $environment = $input->getOption('env');
 
-        $config = Config::loadConfig($configFileName, $environment, null);
+        ['environment' => $environment, 'config' => $config] = Config::load($configFileName, $environment, null);
         $appName = $config['name'];
         $teamSlug = $config['team'];
 

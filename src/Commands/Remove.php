@@ -5,6 +5,8 @@ namespace Bref\Cli\Commands;
 use Bref\Cli\BrefCloudClient;
 use Bref\Cli\Cli\IO;
 use Bref\Cli\Cli\Styles;
+use Bref\Cli\Config;
+use Exception;
 use Symfony\Component\Console\Input\InputInterface;
 use Symfony\Component\Console\Input\InputOption;
 use Symfony\Component\Console\Output\OutputInterface;
@@ -35,6 +37,11 @@ class Remove extends ApplicationCommand
             'environmentName' => $environmentName,
             'team' => $team,
         ] = $this->parseStandardOptions($input);
+
+        // There is no confirmation: the default environment of `bref.php` can be production
+        if ($input->getOption('env') === null && $environmentName !== Config::DEFAULT_ENVIRONMENT) {
+            throw new Exception("Set the environment to remove with the --env option: --env=$environmentName");
+        }
 
         IO::writeln([
             sprintf("Removing environment %s of application %s", Styles::bold($environmentName), Styles::bold($appName)),
