@@ -114,6 +114,7 @@ class BrefCloudClient
      *         sessionToken: string,
      *     },
      *     packageUrls?: array<string, string>,
+     *     image?: array{uri: string, platform: string, registry: array{server: string, username: string, password: string}},
      * }
      *
      * @throws HttpExceptionInterface
@@ -130,7 +131,7 @@ class BrefCloudClient
         if ($awsAccountName) {
             $body['aws_account_name'] = $awsAccountName;
         }
-        /** @var array{deploymentId: int, message: string, url: string, credentials?: array{accessKeyId: string, secretAccessKey: string, sessionToken: string}, packageUrls?: array<string, string>} $result */
+        /** @var array{deploymentId: int, message: string, url: string, credentials?: array{accessKeyId: string, secretAccessKey: string, sessionToken: string}, packageUrls?: array<string, string>, image?: array{uri: string, platform: string, registry: array{server: string, username: string, password: string}}} $result */
         $result = $this->client->request('POST', '/api/v1/deployments', [
             'json' => $body,
         ])->toArray();
