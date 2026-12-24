@@ -116,8 +116,9 @@ class Application extends \Symfony\Component\Console\Application
 
     private function turnWarningsIntoExceptions(): void
     {
-        // Do not depend on php.ini: the handler below ignores the errors that are not reported
-        error_reporting(E_ALL);
+        // Do not depend on php.ini: the handler below ignores the errors that are not reported.
+        // Deprecations, e.g. of an old dependency on a recent PHP version, must not stop the CLI.
+        error_reporting(E_ALL & ~E_DEPRECATED & ~E_USER_DEPRECATED);
         set_error_handler(function (int $errno, string $errstr, string $errfile, int $errline): bool {
             // Warnings silenced with `@` are expected, by our code or by a dependency
             if ((error_reporting() & $errno) === 0) {
