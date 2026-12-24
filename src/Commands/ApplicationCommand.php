@@ -2,11 +2,16 @@
 
 namespace Bref\Cli\Commands;
 
+use Bref\Cli\Application;
+use Bref\Cli\Cli\OutputMode;
 use Bref\Cli\Config;
+use Closure;
 use Exception;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Input\InputInterface;
 use Symfony\Component\Console\Input\InputOption;
+use Symfony\Component\Console\Output\OutputInterface;
+use Throwable;
 
 class ApplicationCommand extends Command
 {
@@ -79,5 +84,30 @@ class ApplicationCommand extends Command
             'team' => $configTeam,
             'region' => is_string($region) && $region !== '' ? $region : null,
         ];
+    }
+
+    protected function writeJson(OutputInterface $output, mixed $data): void
+    {
+        $flags = JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR;
+        if (OutputMode::isHuman($output)) {
+            $flags |= JSON_PRETTY_PRINT;
+        }
+        $output->writeln(json_encode($data, $flags), OutputInterface::OUTPUT_RAW);
+    }
+
+    /**
+     * For `--json`: a program reading JSON cannot parse the error rendered for humans.
+     *
+     * @param Closure(): int $run
+     */
+    protected function withJsonErrors(OutputInterface $output, Closure $run): int
+    {
+        try {
+            return $run();
+        } catch (Throwable $e) {
+            $this->writeJson($output, ['error' => ['message' => Application::prettifyException($e)->getMessage()]]);
+
+            return 1;
+        }
     }
 }
