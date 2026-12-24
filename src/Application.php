@@ -116,7 +116,14 @@ class Application extends \Symfony\Component\Console\Application
 
     private function turnWarningsIntoExceptions(): void
     {
-        set_error_handler(function (int $errno, string $errstr, string $errfile, int $errline) {
+        // Do not depend on php.ini: the handler below ignores the errors that are not reported
+        error_reporting(E_ALL);
+        set_error_handler(function (int $errno, string $errstr, string $errfile, int $errline): bool {
+            // Warnings silenced with `@` are expected, by our code or by a dependency
+            if ((error_reporting() & $errno) === 0) {
+                return false;
+            }
+
             throw new ErrorException($errstr, 0, $errno, $errfile, $errline);
         });
     }
