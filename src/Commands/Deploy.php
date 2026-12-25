@@ -288,7 +288,12 @@ class Deploy extends ApplicationCommand
                 ));
 
                 $request = new Request($url, 'PUT', StreamedContent::fromFile($archivePath));
-                $promises[] = async(fn() => $client->request($request));
+                $promises[] = async(function () use ($client, $request) {
+                    $response = $client->request($request);
+                    if (! $response->isSuccessful()) {
+                        throw new Exception(self::uploadError($response->getStatus(), $response->getBody()->buffer()));
+                    }
+                });
             }
 
             try {
@@ -303,6 +308,21 @@ class Deploy extends ApplicationCommand
                 @unlink($archivePath);
             }
         }
+    }
+
+    /**
+     * S3 explains the error in XML, e.g. `<Error><Code>AccessDenied</Code><Message>Request has expired</Message>…`.
+     */
+    private static function uploadError(int $status, string $body): string
+    {
+        $details = [];
+        foreach (['Code', 'Message'] as $tag) {
+            if (preg_match("#<$tag>(.+?)</$tag>#s", $body, $matches)) {
+                $details[] = html_entity_decode($matches[1], ENT_QUOTES | ENT_XML1);
+            }
+        }
+
+        return "HTTP $status" . ($details ? ' ' . implode(': ', $details) : '');
     }
 
     /**
@@ -325,10 +345,8 @@ class Deploy extends ApplicationCommand
         foreach ($patterns as $pattern) {
             $include = ! str_starts_with($pattern, '!');
             $pattern = ltrim($pattern, '!');
-            // Prepend the root path
-            $pattern = $path . DIRECTORY_SEPARATOR . $pattern;
-            // Turn the pattern into a regex
-            $pattern = str_replace(['\\', '/', '.', '**', '*'], ['\\\\', '\/', '\.', '.+', '[^\/\\\\]+'], $pattern);
+            // Turn the pattern into a regex, that applies to the path relative to the root of the package
+            $pattern = str_replace(['\*\*', '\*'], ['.+', '[^\/\\\\]+'], preg_quote($pattern, '/'));
             $regex = "/^$pattern$/";
             $patternRegexes[$regex] = $include;
         }
@@ -343,7 +361,7 @@ class Deploy extends ApplicationCommand
 
         $zip = new ZipArchive;
         $zip->open($archivePath, ZipArchive::CREATE | ZipArchive::OVERWRITE);
-        $this->addFolderToArchive($zip, $path, $patternRegexes, $path);
+        $this->addFolderToArchive($zip, $path, $patternRegexes);
         IO::verbose("Writing $archivePath");
         $zip->close();
 
@@ -353,8 +371,9 @@ class Deploy extends ApplicationCommand
     /**
      * @param array<string, bool> $patternRegexes
      */
-    private function addFolderToArchive(ZipArchive $zip, string $path, array $patternRegexes, string $trimFromPath): void
+    private function addFolderToArchive(ZipArchive $zip, string $rootPath, array $patternRegexes, string $relativeFolder = ''): void
     {
+        $path = $rootPath . $relativeFolder;
         $list = scandir($path);
         if ($list === false) {
             throw new Exception('Could not read directory: ' . $path);
@@ -363,13 +382,14 @@ class Deploy extends ApplicationCommand
         foreach ($list as $filename) {
             if (in_array($filename, ['.', '..'])) continue;
 
-            $filepath = $path . DIRECTORY_SEPARATOR . $filename;
+            $relativePath = $relativeFolder . DIRECTORY_SEPARATOR . $filename;
+            $filepath = $rootPath . $relativePath;
 
             // Apply the patterns
             // The last pattern that matches wins, so we start from the end
             foreach (array_reverse($patternRegexes) as $regex => $shouldInclude) {
                 try {
-                    $match = preg_match($regex, $filepath);
+                    $match = preg_match($regex, substr($relativePath, 1));
                 } catch (Exception $e) {
                     throw new Exception("Invalid packaging pattern regex: $regex (path: $filepath)", 0, $e);
                 }
@@ -383,9 +403,9 @@ class Deploy extends ApplicationCommand
             }
 
             if (is_dir($filepath)) {
-                $this->addFolderToArchive($zip, $filepath, $patternRegexes, $trimFromPath);
+                $this->addFolderToArchive($zip, $rootPath, $patternRegexes, $relativePath);
             } elseif (is_file($filepath)) {
-                $zip->addFile($filepath, str_replace($trimFromPath, '', $filepath));
+                $zip->addFile($filepath, $relativePath);
                 delay(0); // Yield to the event loop
             } else {
                 throw new Exception('Unsupported file type: ' . $filepath);
