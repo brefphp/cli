@@ -352,7 +352,12 @@ class Deploy extends ApplicationCommand
                 ));
 
                 $request = new Request($url, 'PUT', StreamedContent::fromFile($archivePath));
-                $promises[] = async(fn() => $client->request($request));
+                $promises[] = async(function () use ($client, $request) {
+                    $response = $client->request($request);
+                    if (! $response->isSuccessful()) {
+                        throw new Exception(self::uploadError($response->getStatus(), $response->getBody()->buffer()));
+                    }
+                });
             }
 
             try {
@@ -367,6 +372,21 @@ class Deploy extends ApplicationCommand
                 @unlink($archivePath);
             }
         }
+    }
+
+    /**
+     * S3 explains the error in XML, e.g. `<Error><Code>AccessDenied</Code><Message>Request has expired</Message>…`.
+     */
+    private static function uploadError(int $status, string $body): string
+    {
+        $details = [];
+        foreach (['Code', 'Message'] as $tag) {
+            if (preg_match("#<$tag>(.+?)</$tag>#s", $body, $matches)) {
+                $details[] = html_entity_decode($matches[1], ENT_QUOTES | ENT_XML1);
+            }
+        }
+
+        return "HTTP $status" . ($details ? ' ' . implode(': ', $details) : '');
     }
 
     /**
