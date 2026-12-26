@@ -56,6 +56,7 @@ class DeploymentProgress
 
             if ($deployment['status'] === 'success') {
                 IO::spinSuccess($deployment['message'], $deployment['app_url'] ?? null);
+                $this->showWarnings($deployment['warnings'] ?? []);
                 return 0;
             }
             // Superseded by a newer deployment of the environment, which is not an error
@@ -75,6 +76,7 @@ class DeploymentProgress
                     '',
                     Styles::gray('Deployment logs: ' . $deployment['url']),
                 ]);
+                $this->showWarnings($deployment['warnings'] ?? []);
                 return 1;
             }
 
@@ -85,5 +87,16 @@ class DeploymentProgress
         IO::writeln(['', Styles::gray('Deployment logs: ' . $url)]);
 
         throw new Exception('Deployment timed out after 15 minutes');
+    }
+
+    /**
+     * @param list<string> $warnings
+     */
+    private function showWarnings(array $warnings): void
+    {
+        foreach ($warnings as $warning) {
+            IO::writeln('');
+            IO::warning($warning);
+        }
     }
 }

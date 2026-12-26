@@ -160,6 +160,7 @@ class BrefCloudClient
      *     url: string,
      *     app_url: string|null,
      *     logs: list<array{line: string, timestamp: int}>,
+     *     warnings?: list<string>,
      *     outputs?: array<string, string>,
      *     id?: int,
      *     git_ref?: string|null,
@@ -177,7 +178,7 @@ class BrefCloudClient
      */
     public function getDeployment(int $deploymentId): array
     {
-        /** @var array{status: string, message: string, error_message: string|null, url: string, app_url: string|null, logs: list<array{line: string, timestamp: int}>, outputs?: array<string, string>, id?: int, git_ref?: string|null, git_message?: string|null, author?: string|null, created_at?: string|null, finished_at?: string|null, environment?: array{id: int, name: string}, app?: array{id: int, name: string}} $result */
+        /** @var array{status: string, message: string, error_message: string|null, url: string, app_url: string|null, logs: list<array{line: string, timestamp: int}>, warnings?: list<string>, outputs?: array<string, string>, id?: int, git_ref?: string|null, git_message?: string|null, author?: string|null, created_at?: string|null, finished_at?: string|null, environment?: array{id: int, name: string}, app?: array{id: int, name: string}} $result */
         $result = $this->client->request('GET', "/api/v1/deployments/$deploymentId")->toArray();
 
         return $result;
