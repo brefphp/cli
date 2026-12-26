@@ -2,16 +2,13 @@
 
 namespace Bref\Cli\Commands;
 
-use Bref\Cli\Application;
 use Bref\Cli\BrefCloudClient;
-use Bref\Cli\Cli\OutputMode;
 use DateTimeImmutable;
 use Exception;
 use Symfony\Component\Console\Input\InputInterface;
 use Symfony\Component\Console\Input\InputOption;
 use Symfony\Component\Console\Output\ConsoleOutputInterface;
 use Symfony\Component\Console\Output\OutputInterface;
-use Throwable;
 
 /**
  * Shows data of an environment stored in Bref Cloud (logs, deployments), for humans and AI agents.
@@ -46,14 +43,7 @@ abstract class EnvironmentDataCommand extends ApplicationCommand
             return $this->show($input, $output);
         }
 
-        // A program reading JSON cannot parse the error rendered for humans
-        try {
-            return $this->show($input, $output);
-        } catch (Throwable $e) {
-            $this->writeJson($output, ['error' => ['message' => Application::prettifyException($e)->getMessage()]]);
-
-            return 1;
-        }
+        return $this->withJsonErrors($output, fn() => $this->show($input, $output));
     }
 
     protected function brefCloud(): BrefCloudClient
@@ -105,15 +95,6 @@ abstract class EnvironmentDataCommand extends ApplicationCommand
         $seconds = (new DateTimeImmutable($end))->getTimestamp() - (new DateTimeImmutable($start))->getTimestamp();
 
         return $seconds >= 60 ? sprintf('%dm %02ds', intdiv($seconds, 60), $seconds % 60) : "{$seconds}s";
-    }
-
-    protected function writeJson(OutputInterface $output, mixed $data): void
-    {
-        $flags = JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR;
-        if (OutputMode::isHuman($output)) {
-            $flags |= JSON_PRETTY_PRINT;
-        }
-        $output->writeln(json_encode($data, $flags), OutputInterface::OUTPUT_RAW);
     }
 
     /**

@@ -34,6 +34,12 @@ use function Amp\Future\await;
 
 class Deploy extends ApplicationCommand
 {
+    public function __construct(
+        private readonly ?BrefCloudClient $brefCloud = null,
+    ) {
+        parent::__construct();
+    }
+
     protected function configure(): void
     {
         ini_set('memory_limit', '512M');
@@ -41,7 +47,9 @@ class Deploy extends ApplicationCommand
         $this
             ->setName('deploy')
             ->setDescription('Deploy the application')
-            ->addOption('force', null, InputOption::VALUE_NONE, 'Force the deployment')
+            ->addOption('force', null, InputOption::VALUE_NONE, 'Force the deployment. Required to replace a serverless.yml deployment with bref.php')
+            ->addOption('preview', null, InputOption::VALUE_NONE, 'Show what the deployment would create, update and delete in AWS, without deploying (bref.php only)')
+            ->addOption('json', null, InputOption::VALUE_NONE, 'With --preview: output JSON')
             ->addOption('osls3', null, InputOption::VALUE_NONE, 'Deploy with osls 3 instead of osls 4 (for applications that osls 4 rejects)')
             // osls 4 is the default now, the option is kept for the scripts that pass it
             ->addOption('osls4', null, InputOption::VALUE_NONE, 'Deprecated: osls 4 is the default')
@@ -51,6 +59,16 @@ class Deploy extends ApplicationCommand
 
     protected function execute(InputInterface $input, OutputInterface $output): int
     {
+        $json = (bool) $input->getOption('json');
+        if ($input->getOption('preview')) {
+            return $json
+                ? $this->withJsonErrors($output, fn() => $this->preview($input, $output, json: true))
+                : $this->preview($input, $output, json: false);
+        }
+        if ($json) {
+            throw new Exception('The --json option only works with --preview');
+        }
+
         IO::writeln([Styles::brefHeader(), '']);
 
         [
@@ -64,7 +82,8 @@ class Deploy extends ApplicationCommand
             throw new Exception('The --param option is only supported for serverless.yml applications');
         }
 
-        $brefCloud = new BrefCloudClient;
+        $brefCloud = $this->brefCloud ?? new BrefCloudClient;
+        $force = ! $isServerlessFrameworkDeploy && $input->getOption('force');
 
         IO::writeln([
             sprintf("Deploying %s to environment %s", Styles::bold($appName), Styles::bold($environment)),
@@ -88,7 +107,7 @@ class Deploy extends ApplicationCommand
         [$gitRef, $gitMessage] = $this->getGitDetails();
 
         try {
-            $deployment = $brefCloud->createDeployment($environment, $config, $gitRef, $gitMessage);
+            $deployment = $brefCloud->createDeployment($environment, $config, $gitRef, $gitMessage, force: $force);
         } catch (ClientExceptionInterface $e) {
             $body = $this->badRequestBody($e);
             // Errors that the user fixes in the configuration: show the message from Bref Cloud
@@ -106,7 +125,7 @@ class Deploy extends ApplicationCommand
             $awsAccountName = $this->selectAwsAccount($body['selectAwsAccount']);
             IO::spin('deploying');
             try {
-                $deployment = $brefCloud->createDeployment($environment, $config, $gitRef, $gitMessage, $awsAccountName);
+                $deployment = $brefCloud->createDeployment($environment, $config, $gitRef, $gitMessage, $awsAccountName, $force);
             } catch (ClientExceptionInterface $e) {
                 IO::spinError();
                 throw $e;
@@ -147,6 +166,51 @@ class Deploy extends ApplicationCommand
         }
 
         return (new DeploymentProgress($brefCloud))->follow($deploymentId, logs: ! $isServerlessFrameworkDeploy);
+    }
+
+    /**
+     * Bref Cloud compares and writes the report, the CLI only shows it.
+     */
+    private function preview(InputInterface $input, OutputInterface $output, bool $json): int
+    {
+        [
+            'appName' => $appName,
+            'environmentName' => $environmentName,
+            'team' => $team,
+            'config' => $config,
+        ] = $this->parseStandardOptions($input);
+        if ($config['type'] === 'serverless-framework') {
+            throw new Exception('The --preview option is only supported for bref.php applications');
+        }
+
+        $brefCloud = $this->brefCloud ?? new BrefCloudClient;
+        if (! $json) {
+            IO::spin('comparing with what is deployed');
+        }
+        try {
+            $environmentId = $brefCloud->findEnvironment($team, $appName, $environmentName)['id'];
+            $preview = $brefCloud->createPreview($environmentId, $config);
+            while ($preview['status'] === 'pending') {
+                delay(1);
+                $preview = $brefCloud->getPreview($environmentId, $preview['id'] ?? '');
+            }
+        } catch (Throwable $e) {
+            if (! $json) {
+                IO::spinError();
+            }
+            throw $e;
+        }
+
+        if ($json) {
+            // Amp makes it non-blocking, where Symfony truncates long outputs, see IO::safeWrite()
+            stream_set_blocking(STDOUT, true);
+            $this->writeJson($output, $preview['preview'] ?? null);
+        } else {
+            IO::spinClear();
+            IO::writeRaw($preview['output'] ?? '');
+        }
+
+        return 0;
     }
 
     /**
