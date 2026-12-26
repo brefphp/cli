@@ -22,6 +22,12 @@ use Symfony\Contracts\HttpClient\HttpClientInterface;
  *     finished_at: string|null,
  *     url: string,
  * }
+ * @phpstan-type Preview array{
+ *     status: 'pending'|'done',
+ *     id?: string,
+ *     output?: string,
+ *     preview?: array<string, mixed>|null,
+ * }
  */
 class BrefCloudClient
 {
@@ -120,7 +126,7 @@ class BrefCloudClient
      * @throws HttpExceptionInterface
      * @throws ExceptionInterface
      */
-    public function createDeployment(string $environment, array $config, string|null $gitRef, string $gitMessage, ?string $awsAccountName = null): array
+    public function createDeployment(string $environment, array $config, string|null $gitRef, string $gitMessage, ?string $awsAccountName = null, bool $force = false): array
     {
         $body = [
             'environment' => $environment,
@@ -130,6 +136,9 @@ class BrefCloudClient
         ];
         if ($awsAccountName) {
             $body['aws_account_name'] = $awsAccountName;
+        }
+        if ($force) {
+            $body['force'] = true;
         }
         /** @var array{deploymentId: int, message: string, url: string, credentials?: array{accessKeyId: string, secretAccessKey: string, sessionToken: string}, packageUrls?: array<string, string>, image?: array{uri: string, platform: string, registry: array{server: string, username: string, password: string}}} $result */
         $result = $this->client->request('POST', '/api/v1/deployments', [
@@ -250,6 +259,43 @@ class BrefCloudClient
         $this->client->request('POST', "/api/v1/deployments/$deploymentId/finished", [
             'json' => $body,
         ]);
+    }
+
+    /**
+     * Ask what deploying this configuration would change in AWS, without deploying.
+     *
+     * @param array<string, mixed> $config
+     * @return Preview
+     *
+     * @throws HttpExceptionInterface
+     * @throws ExceptionInterface
+     */
+    public function createPreview(int $environmentId, array $config): array
+    {
+        /** @var Preview $result */
+        $result = $this->client->request('POST', "/api/v1/environments/$environmentId/previews", [
+            'json' => ['config' => $config],
+            // Bref Cloud reads the environment in AWS first
+            'timeout' => 40,
+        ])->toArray();
+
+        return $result;
+    }
+
+    /**
+     * @return Preview
+     *
+     * @throws HttpExceptionInterface
+     * @throws ExceptionInterface
+     */
+    public function getPreview(int $environmentId, string $previewId): array
+    {
+        /** @var Preview $result */
+        $result = $this->client->request('GET', "/api/v1/environments/$environmentId/previews/$previewId", [
+            'timeout' => 40,
+        ])->toArray();
+
+        return $result;
     }
 
     /**
@@ -462,17 +508,19 @@ class BrefCloudClient
     }
 
     /**
-     * Deploy the last successful deployment of a `bref.php` environment again, e.g. to apply changed secrets.
+     * Deploy a deployment of a `bref.php` environment again: the last successful one by default, e.g. to apply changed secrets.
      *
      * @return array{deploymentId: int, message: string, url: string}
      *
      * @throws HttpExceptionInterface
      * @throws ExceptionInterface
      */
-    public function redeployEnvironment(int $environmentId): array
+    public function redeployEnvironment(int $environmentId, ?int $deploymentId = null): array
     {
         /** @var array{deploymentId: int, message: string, url: string} $result */
-        $result = $this->client->request('POST', "/api/v1/environments/$environmentId/redeploy")->toArray();
+        $result = $this->client->request('POST', "/api/v1/environments/$environmentId/redeploy", [
+            'json' => ['deployment' => $deploymentId],
+        ])->toArray();
 
         return $result;
     }

@@ -3,6 +3,8 @@
 namespace Bref\Cli\Test;
 
 use Bref\Cli\Application;
+use Bref\Cli\Helpers\DependencyAnalyzer;
+use ErrorException;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\HttpClient\Exception\ClientException;
 use Symfony\Component\HttpClient\MockHttpClient;
@@ -29,6 +31,33 @@ class ApplicationTest extends TestCase
         $this->assertSame($expected, Application::prettifyException($this->apiError(403, ['message' => 'This action is unauthorized.']))->getMessage());
         $this->assertSame($expected, Application::prettifyException($this->apiError(403, ['message' => '']))->getMessage());
         $this->assertSame($expected, Application::prettifyException($this->apiError(403, []))->getMessage());
+    }
+
+    public function test_a_project_without_vendor_directory_can_be_deployed(): void
+    {
+        $errorReporting = error_reporting();
+        new Application; // registers the error handler
+
+        try {
+            $this->assertSame([], DependencyAnalyzer::analyzeDevDependencies(__DIR__ . '/missing'));
+        } finally {
+            restore_error_handler();
+            error_reporting($errorReporting);
+        }
+    }
+
+    public function test_warnings_are_turned_into_exceptions(): void
+    {
+        $errorReporting = error_reporting();
+        new Application; // registers the error handler
+
+        try {
+            $this->expectException(ErrorException::class);
+            file_get_contents(__DIR__ . '/missing');
+        } finally {
+            restore_error_handler();
+            error_reporting($errorReporting);
+        }
     }
 
     /**
