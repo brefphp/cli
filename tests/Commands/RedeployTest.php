@@ -65,6 +65,19 @@ class RedeployTest extends CommandTestCase
         $this->assertStringContainsString('CloudFormation failed', $display);
     }
 
+    public function test_shows_the_warnings_of_bref_cloud(): void
+    {
+        foreach (['success' => 0, 'failed' => 1] as $result => $exitCode) {
+            [$status, $display] = $this->redeploy([
+                '/api/v1/environments/12/redeploy' => $this->json(['deploymentId' => 40, 'message' => 'deploying', 'url' => 'https://bref.cloud/d/40'], 201),
+                '/api/v1/deployments/40' => [...$this->deployment($result, $result), 'warnings' => ['These variables still have a temporary value: API_KEY.']],
+            ]);
+
+            $this->assertSame($exitCode, $status, $display);
+            $this->assertStringContainsString('These variables still have a temporary value: API_KEY.', $display);
+        }
+    }
+
     /**
      * @param array<string, mixed> $routes
      * @return array{int, string} The exit code and the output
