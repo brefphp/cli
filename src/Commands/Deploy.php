@@ -326,13 +326,14 @@ class Deploy extends ApplicationCommand
         if (! is_array($source) || ! is_string($source['path'] ?? null) || ! is_string($source['dockerfile'] ?? null)) {
             throw new Exception('Invalid container image configuration');
         }
+        $options = array_values(array_filter((array) ($source['options'] ?? []), 'is_string'));
 
-        $this->logSteps($brefCloud, $deploymentId, function (Closure $startStep) use ($source, $image) {
+        $this->logSteps($brefCloud, $deploymentId, function (Closure $startStep) use ($source, $options, $image) {
             $containerImage = new ContainerImage;
 
             $startStep('Building the container image');
             IO::spin('building the container image');
-            $containerImage->build($image, $source['path'], $source['dockerfile']);
+            $containerImage->build($image, $source['path'], $source['dockerfile'], $options);
 
             $startStep('Pushing the container image');
             IO::spin('pushing the container image');

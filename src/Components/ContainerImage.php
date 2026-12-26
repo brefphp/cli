@@ -20,90 +20,95 @@ class ContainerImage
 
     /**
      * @param Image $image
+     * @param list<string> $options Options of `docker build`, e.g. `--target=prod`.
      * @throws Exception
      */
-    public function build(array $image, string $path, string $dockerfile): void
+    public function build(array $image, string $path, string $dockerfile, array $options = []): void
     {
         $this->docker(
-            ['build', '--platform', $image['platform'], '--file', $dockerfile, '--tag', $image['uri'], $path],
+            ['build', ...$options, '--platform', $image['platform'], '--file', $dockerfile, '--tag', $image['uri'], $path],
             // AWS Lambda rejects the images that have attestations
             ['BUILDX_NO_DEFAULT_ATTESTATIONS' => '1'],
             'The container image could not be built',
+            // For the paths in the options, e.g. `--secret=id=composer,src=auth.json`
+            $path,
         );
     }
 
     /**
+     * Pushes the image, then removes it from this machine: each deployment has its own tag, so they would pile up.
+     * The build cache stays, for the next build.
+     *
      * @param Image $image
      * @throws Exception
      */
     public function push(array $image): void
     {
+        // Instead of `docker login`: that would replace the user's own credentials for the registry of the AWS account,
+        // and needs the keychain to be unlocked on macOS
+        $dockerConfig = sys_get_temp_dir() . '/bref-docker-' . bin2hex(random_bytes(8));
         $filesystem = new Filesystem;
-        $dockerConfig = $this->createDockerConfig($image['registry']);
+        $filesystem->mkdir($dockerConfig, 0700);
         try {
+            $registry = $image['registry'];
+            $filesystem->dumpFile("$dockerConfig/config.json", json_encode([
+                'auths' => [$registry['server'] => ['auth' => base64_encode("{$registry['username']}:{$registry['password']}")]],
+            ], JSON_THROW_ON_ERROR));
+
             $this->docker(
-                ['--config', $dockerConfig, 'push', $image['uri']],
-                [],
+                ['push', $image['uri']],
+                ['DOCKER_CONFIG' => $dockerConfig, 'DOCKER_HOST' => $this->dockerHost()],
                 'The container image could not be pushed',
             );
         } finally {
             $filesystem->remove($dockerConfig);
+            try {
+                $this->docker(['image', 'rm', $image['uri']], [], 'The container image could not be removed from this machine');
+            } catch (Exception $e) {
+                IO::verbose($e->getMessage());
+            }
         }
     }
 
     /**
-     * A Docker configuration with the credentials of the repository, instead of `docker login`: that would replace
-     * the user's own credentials for the registry of the AWS account, and needs the keychain to be unlocked on macOS.
-     *
-     * @param array{server: string, username: string, password: string} $registry
+     * How the user's own configuration reaches Docker, e.g. with Docker Desktop, OrbStack or Colima.
      */
-    private function createDockerConfig(array $registry): string
+    private function dockerHost(): string
     {
-        $userDirectory = getenv('DOCKER_CONFIG') ?: (getenv('HOME') ?: getenv('USERPROFILE')) . '/.docker';
-        $userConfig = is_file("$userDirectory/config.json") ? json_decode((string) file_get_contents("$userDirectory/config.json"), true) : null;
-
-        $config = [
-            'auths' => [
-                $registry['server'] => ['auth' => base64_encode("{$registry['username']}:{$registry['password']}")],
-            ],
-        ];
-        // How to reach Docker, e.g. with Docker Desktop, OrbStack or Colima
-        if (is_array($userConfig) && isset($userConfig['currentContext'])) {
-            $config['currentContext'] = $userConfig['currentContext'];
-        }
-
-        $directory = sys_get_temp_dir() . '/bref-docker-' . bin2hex(random_bytes(8));
-        $filesystem = new Filesystem;
-        $filesystem->mkdir($directory, 0700);
-        file_put_contents("$directory/config.json", json_encode($config, JSON_THROW_ON_ERROR));
-        if (is_dir("$userDirectory/contexts")) {
-            $filesystem->mirror("$userDirectory/contexts", "$directory/contexts");
-        }
-
-        return $directory;
+        return trim($this->docker(
+            ['context', 'inspect', '--format', '{{.Endpoints.docker.Host}}'],
+            [],
+            'Could not find how to reach Docker',
+        ));
     }
 
     /**
      * @param list<string> $arguments
      * @param array<string, string> $variables
+     * @return string The standard output, without the warnings.
      * @throws Exception
      */
-    private function docker(array $arguments, array $variables, string $error): void
+    private function docker(array $arguments, array $variables, string $error, ?string $workingDirectory = null): string
     {
         IO::verbose('Running docker ' . implode(' ', $arguments));
 
-        $process = Process::start(['docker', ...$arguments], null, [...getenv(), ...$variables]);
+        $process = Process::start(['docker', ...$arguments], $workingDirectory, [...getenv(), ...$variables]);
         $output = '';
-        $read = function (ReadableStream $stream) use (&$output) {
+        $read = function (ReadableStream $stream) use (&$output): string {
+            $content = '';
             while (($chunk = $stream->read()) !== null) {
                 IO::verbose($chunk);
                 $output .= $chunk;
+                $content .= $chunk;
             }
+
+            return $content;
         };
         $stdout = async($read, $process->getStdout());
         $stderr = async($read, $process->getStderr());
         $exitCode = $process->join();
-        $stdout->await();
+        /** @var string $standardOutput */
+        $standardOutput = $stdout->await();
         $stderr->await();
 
         if ($exitCode === 127) {
@@ -114,5 +119,7 @@ class ContainerImage
             // The last line is the error: first, for where Bref Cloud only shows the beginning of the message
             throw new Exception("$error: " . end($lines) . "\n\n" . implode("\n", $lines));
         }
+
+        return $standardOutput;
     }
 }
