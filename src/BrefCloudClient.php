@@ -120,6 +120,7 @@ class BrefCloudClient
      *         sessionToken: string,
      *     },
      *     packageUrls?: array<string, string>,
+     *     image?: array{uri: string, platform: string, dockerConfig: array{auths: array<string, array{auth: string}>}},
      * }
      *
      * @throws HttpExceptionInterface
@@ -139,7 +140,7 @@ class BrefCloudClient
         if ($force) {
             $body['force'] = true;
         }
-        /** @var array{deploymentId: int, message: string, url: string, credentials?: array{accessKeyId: string, secretAccessKey: string, sessionToken: string}, packageUrls?: array<string, string>} $result */
+        /** @var array{deploymentId: int, message: string, url: string, credentials?: array{accessKeyId: string, secretAccessKey: string, sessionToken: string}, packageUrls?: array<string, string>, image?: array{uri: string, platform: string, dockerConfig: array{auths: array<string, array{auth: string}>}}} $result */
         $result = $this->client->request('POST', '/api/v1/deployments', [
             'json' => $body,
         ])->toArray();

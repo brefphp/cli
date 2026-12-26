@@ -14,9 +14,11 @@ use Amp\Process\ProcessException;
 use Bref\Cli\BrefCloudClient;
 use Bref\Cli\Cli\IO;
 use Bref\Cli\Cli\Styles;
+use Bref\Cli\Components\ContainerImage;
 use Bref\Cli\Components\DeploymentProgress;
 use Bref\Cli\Components\ServerlessFramework;
 use Bref\Cli\Helpers\DependencyAnalyzer;
+use Closure;
 use Revolt\EventLoop;
 use Exception;
 use Symfony\Component\Console\Input\InputInterface;
@@ -150,6 +152,9 @@ class Deploy extends ApplicationCommand
                 // Upload artifacts
                 if (isset($deployment['packageUrls'])) {
                     $this->uploadArtifacts($config, $deployment['packageUrls'], $brefCloud, $deploymentId);
+                }
+                if (isset($deployment['image'])) {
+                    $this->uploadImage($config, $deployment['image'], $brefCloud, $deploymentId);
                 }
 
                 // Start the deployment now that the artifacts are uploaded
@@ -288,19 +293,8 @@ class Deploy extends ApplicationCommand
         if (! is_array($config['packages'])) return;
         if (empty($config['packages'])) return;
 
-        // Bref Cloud fails a deployment that shows no activity for a few minutes while it waits for
-        // the packages (the CLI was stopped): log regularly so that a slow upload is not mistaken for that
-        $step = 'Packaging the code';
-        $brefCloud->pushDeploymentLogs($deploymentId, $step);
-        $heartbeat = EventLoop::repeat(30, function () use ($brefCloud, $deploymentId, &$step) {
-            try {
-                $brefCloud->pushDeploymentLogs($deploymentId, "$step (still running)");
-            } catch (Throwable $e) {
-                IO::verbose('Could not send the deployment logs: ' . $e->getMessage());
-            }
-        });
-
-        try {
+        $this->logSteps($brefCloud, $deploymentId, function (Closure $startStep) use ($config, $packageUrls) {
+            $startStep('Packaging the code');
             IO::spin('packaging');
 
             $archivePaths = [];
@@ -314,10 +308,61 @@ class Deploy extends ApplicationCommand
             }
 
             $size = array_sum(array_map(fn(string $path) => (int) filesize($path), $archivePaths));
-            $step = sprintf('Uploading the packages (%s)', self::formatSize($size));
-            $brefCloud->pushDeploymentLogs($deploymentId, $step);
+            $startStep(sprintf('Uploading the packages (%s)', self::formatSize($size)));
 
             $this->uploadArchives($archivePaths, $packageUrls);
+        });
+    }
+
+    /**
+     * Builds and pushes the container image of `useDockerfile()`.
+     *
+     * @param array<string, mixed> $config
+     * @param array{uri: string, platform: string, dockerConfig: array{auths: array<string, array{auth: string}>}} $image
+     */
+    private function uploadImage(array $config, array $image, BrefCloudClient $brefCloud, int $deploymentId): void
+    {
+        $source = $config['image'] ?? null;
+        if (! is_array($source) || ! is_string($source['path'] ?? null) || ! is_string($source['dockerfile'] ?? null)) {
+            throw new Exception('Invalid container image configuration');
+        }
+        $options = array_values(array_filter((array) ($source['options'] ?? []), 'is_string'));
+
+        $this->logSteps($brefCloud, $deploymentId, function (Closure $startStep) use ($source, $options, $image) {
+            $containerImage = new ContainerImage;
+
+            $startStep('Building the container image');
+            IO::spin('building the container image');
+            $containerImage->build($image, $source['path'], $source['dockerfile'], $options);
+
+            $startStep('Pushing the container image');
+            IO::spin('pushing the container image');
+            $containerImage->push($image);
+        });
+    }
+
+    /**
+     * Sends the steps to Bref Cloud, which fails a deployment that shows no activity for a few minutes while it waits
+     * for the code (the CLI was stopped): logs regularly so that a slow step is not mistaken for that.
+     *
+     * @param Closure(Closure(string): void): void $work Receives the function that starts a step.
+     */
+    private function logSteps(BrefCloudClient $brefCloud, int $deploymentId, Closure $work): void
+    {
+        $step = '';
+        $heartbeat = EventLoop::repeat(30, function () use ($brefCloud, $deploymentId, &$step) {
+            try {
+                $brefCloud->pushDeploymentLogs($deploymentId, "$step (still running)");
+            } catch (Throwable $e) {
+                IO::verbose('Could not send the deployment logs: ' . $e->getMessage());
+            }
+        });
+
+        try {
+            $work(function (string $newStep) use ($brefCloud, $deploymentId, &$step) {
+                $step = $newStep;
+                $brefCloud->pushDeploymentLogs($deploymentId, $step);
+            });
         } finally {
             EventLoop::cancel($heartbeat);
         }
