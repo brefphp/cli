@@ -24,6 +24,24 @@ class RedeployTest extends CommandTestCase
         $this->assertStringContainsString('deployed', $display);
     }
 
+    public function test_redeploys_an_older_deployment(): void
+    {
+        [$status, $display] = $this->redeploy([
+            '/api/v1/environments/12/redeploy' => $this->json(['deploymentId' => 40, 'message' => 'deploying', 'url' => 'https://bref.cloud/d/40'], 201),
+            '/api/v1/deployments/40' => $this->deployment('success', 'deployed'),
+        ], '31');
+
+        $this->assertSame(0, $status, $display);
+        $this->assertSame(['deployment' => 31], $this->requestBodies['/api/v1/environments/12/redeploy']);
+        $this->assertStringContainsString('Redeploying deployment #31 to environment prod of shop', $display);
+    }
+
+    public function test_the_deployment_id_must_be_a_number(): void
+    {
+        $this->expectExceptionMessage('The deployment ID must be a number, for example 42.');
+        $this->redeploy([], 'abc');
+    }
+
     public function test_shows_why_bref_cloud_refuses_to_redeploy(): void
     {
         try {
@@ -51,9 +69,9 @@ class RedeployTest extends CommandTestCase
      * @param array<string, mixed> $routes
      * @return array{int, string} The exit code and the output
      */
-    private function redeploy(array $routes): array
+    private function redeploy(array $routes, ?string $deploymentId = null): array
     {
-        $input = new ArrayInput(['--app' => 'shop', '--team' => 'acme', '--env' => 'prod']);
+        $input = new ArrayInput(['id' => $deploymentId, '--app' => 'shop', '--team' => 'acme', '--env' => 'prod']);
         $input->setInteractive(false);
         $output = new BufferedOutput;
         IO::init($input, $output);
