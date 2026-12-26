@@ -5,8 +5,10 @@ namespace Bref\Cli\Test\Commands;
 use Bref\Cli\Cli\IO;
 use Bref\Cli\Commands\Deploy;
 use Exception;
+use ReflectionMethod;
 use Symfony\Component\Console\Input\ArrayInput;
 use Symfony\Component\Console\Output\BufferedOutput;
+use ZipArchive;
 
 class DeployTest extends CommandTestCase
 {
@@ -26,6 +28,32 @@ class DeployTest extends CommandTestCase
         } finally {
             unlink($configFile);
         }
+    }
+
+    public function test_the_package_only_contains_the_files_of_the_patterns(): void
+    {
+        // `app` is also in the path of the files, and the other characters mean something in a regex
+        $root = sys_get_temp_dir() . '/bref-cli-test-' . bin2hex(random_bytes(4)) . '/my app (1) [c++]/app';
+        $files = ['.env', 'index.php', 'src/app/Kernel.php', 'src/app/Kernel.phpt', 'node_modules/a/b.js', 'c++/a.txt', 'c++/b.log'];
+        foreach ($files as $file) {
+            @mkdir(dirname("$root/$file"), recursive: true);
+            file_put_contents("$root/$file", '');
+        }
+
+        IO::init(new ArrayInput([]), new BufferedOutput);
+        $archive = (new ReflectionMethod(Deploy::class, 'packageArtifact'))
+            ->invoke(new Deploy, 'test', $root, ['**', '!.env', '!node_modules/**', '!c++/*.log']);
+
+        self::assertIsString($archive);
+        $zip = new ZipArchive;
+        $zip->open($archive);
+        $packaged = [];
+        for ($i = 0; $i < $zip->numFiles; $i++) {
+            $packaged[] = $zip->getNameIndex($i);
+        }
+        $zip->close();
+        unlink($archive);
+        self::assertEqualsCanonicalizing(['/index.php', '/src/app/Kernel.php', '/src/app/Kernel.phpt', '/c++/a.txt'], $packaged);
     }
 
     public function test_preview(): void
