@@ -18,7 +18,7 @@ class ContainerImageTest extends TestCase
     private const IMAGE = [
         'uri' => '123456789012.dkr.ecr.eu-west-3.amazonaws.com/bref/app-dev-1:deployment-1',
         'platform' => 'linux/arm64',
-        'registry' => ['server' => '123456789012.dkr.ecr.eu-west-3.amazonaws.com', 'username' => 'AWS', 'password' => 'secret'],
+        'dockerConfig' => ['auths' => ['123456789012.dkr.ecr.eu-west-3.amazonaws.com' => ['auth' => 'dG9rZW4=']]],
     ];
 
     private string $directory;
@@ -96,9 +96,7 @@ class ContainerImageTest extends TestCase
         self::assertSame([self::IMAGE['uri'], 'unix:///colima.sock'], [$uri, $host]);
         self::assertNotSame("$this->directory/docker", $config);
         self::assertDirectoryDoesNotExist($config);
-        self::assertSame([
-            'auths' => ['123456789012.dkr.ecr.eu-west-3.amazonaws.com' => ['auth' => base64_encode('AWS:secret')]],
-        ], json_decode($this->read('config'), true));
+        self::assertSame(self::IMAGE['dockerConfig'], json_decode($this->read('config'), true));
         self::assertSame('image rm ' . self::IMAGE['uri'] . " $this->directory/docker", $this->read('remove'));
     }
 

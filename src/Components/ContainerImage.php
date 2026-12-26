@@ -12,7 +12,7 @@ use function Amp\async;
 /**
  * Builds the container image of `useDockerfile()` with Docker, and pushes it to the repository that Bref Cloud created.
  *
- * @phpstan-type Image array{uri: string, platform: string, registry: array{server: string, username: string, password: string}}
+ * @phpstan-type Image array{uri: string, platform: string, dockerConfig: array{auths: array<string, array{auth: string}>}}
  */
 class ContainerImage
 {
@@ -50,10 +50,7 @@ class ContainerImage
         $filesystem = new Filesystem;
         $filesystem->mkdir($dockerConfig, 0700);
         try {
-            $registry = $image['registry'];
-            $filesystem->dumpFile("$dockerConfig/config.json", json_encode([
-                'auths' => [$registry['server'] => ['auth' => base64_encode("{$registry['username']}:{$registry['password']}")]],
-            ], JSON_THROW_ON_ERROR));
+            $filesystem->dumpFile("$dockerConfig/config.json", json_encode($image['dockerConfig'], JSON_THROW_ON_ERROR));
 
             $this->docker(
                 ['push', $image['uri']],

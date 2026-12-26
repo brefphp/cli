@@ -318,7 +318,7 @@ class Deploy extends ApplicationCommand
      * Builds and pushes the container image of `useDockerfile()`.
      *
      * @param array<string, mixed> $config
-     * @param array{uri: string, platform: string, registry: array{server: string, username: string, password: string}} $image
+     * @param array{uri: string, platform: string, dockerConfig: array{auths: array<string, array{auth: string}>}} $image
      */
     private function uploadImage(array $config, array $image, BrefCloudClient $brefCloud, int $deploymentId): void
     {
