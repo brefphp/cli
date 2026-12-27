@@ -42,6 +42,8 @@ class Token
     {
         $configPath = self::getConfigPath();
         if (! file_exists($configPath)) return [];
+        // The file may have been created by an older version
+        self::restrictPermissions($configPath);
         $json = file_get_contents($configPath);
         if ($json === false) return [];
         try {
@@ -67,7 +69,19 @@ class Token
         $configPath = self::getConfigPath();
         $json = json_encode($config, JSON_PRETTY_PRINT | JSON_THROW_ON_ERROR);
         $fs = new Filesystem;
+        // Before writing: `dumpFile()` keeps the permissions of an existing file
+        if (! file_exists($configPath)) {
+            $fs->mkdir(dirname($configPath));
+            $fs->touch($configPath);
+        }
+        self::restrictPermissions($configPath);
         $fs->dumpFile($configPath, $json);
+    }
+
+    private static function restrictPermissions(string $configPath): void
+    {
+        // Not an error when it is not possible, e.g. a file that belongs to another user
+        @chmod($configPath, 0600);
     }
 
     private static function getConfigPath(): string
