@@ -34,12 +34,8 @@ class IO
         // Store verbose logs in the temp directory
         $logsFilePath = sys_get_temp_dir() . '/bref.log';
         $previousLogsFilePath = sys_get_temp_dir() . '/bref-previous.log';
-        if (file_exists($previousLogsFilePath)) {
-            unlink($previousLogsFilePath);
-        }
-        if (file_exists($logsFilePath)) {
-            rename($logsFilePath, $previousLogsFilePath);
-        }
+        // The file does not exist the first time, or when another command that starts at the same moment renamed it
+        @rename($logsFilePath, $previousLogsFilePath);
         self::$logsFileResource = fopen($logsFilePath, 'wb');
 
         VerboseModeEnabler::init($input);
