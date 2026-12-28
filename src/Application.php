@@ -5,6 +5,7 @@ namespace Bref\Cli;
 use Aws\Exception\CredentialsException;
 use Bref\Cli\Cli\IO;
 use Bref\Cli\Cli\Styles;
+use Composer\InstalledVersions;
 use ErrorException;
 use Exception;
 use Symfony\Component\Console\Command\Command;
@@ -17,7 +18,7 @@ class Application extends \Symfony\Component\Console\Application
 {
     public function __construct()
     {
-        parent::__construct('bref');
+        parent::__construct('bref', InstalledVersions::getPrettyVersion('bref/cli') ?? 'unknown');
 
         $this->turnWarningsIntoExceptions();
 
