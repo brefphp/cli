@@ -3,10 +3,14 @@
 namespace Bref\Cli\Test;
 
 use Bref\Cli\Application;
+use Bref\Cli\Cli\IO;
 use Bref\Cli\Helpers\DependencyAnalyzer;
 use Composer\InstalledVersions;
 use ErrorException;
 use PHPUnit\Framework\TestCase;
+use RuntimeException;
+use Symfony\Component\Console\Input\ArrayInput;
+use Symfony\Component\Console\Output\BufferedOutput;
 use Symfony\Component\HttpClient\Exception\ClientException;
 use Symfony\Component\HttpClient\MockHttpClient;
 use Symfony\Component\HttpClient\Response\MockResponse;
@@ -32,6 +36,31 @@ class ApplicationTest extends TestCase
         $this->assertSame($expected, Application::prettifyException($this->apiError(403, ['message' => 'This action is unauthorized.']))->getMessage());
         $this->assertSame($expected, Application::prettifyException($this->apiError(403, ['message' => '']))->getMessage());
         $this->assertSame($expected, Application::prettifyException($this->apiError(403, []))->getMessage());
+    }
+
+    public function test_errors_of_the_api_are_shown_without_a_stack_trace(): void
+    {
+        $errorReporting = error_reporting();
+        $application = new Application; // registers the error handler
+        $output = new BufferedOutput;
+        // Not interactive, like CI and AI agents: verbose logs are shown, stack traces included
+        IO::init(new ArrayInput([]), $output);
+
+        try {
+            $application->renderThrowable($this->apiError(400, ['message' => 'Try again in a few minutes.']), $output);
+            $apiError = $output->fetch();
+            $application->renderThrowable(new RuntimeException('A bug'), $output);
+            $bug = $output->fetch();
+        } finally {
+            IO::stop();
+            restore_error_handler();
+            error_reporting($errorReporting);
+        }
+
+        $this->assertStringContainsString('Bref Cloud API error: [400] Try again in a few minutes.', $apiError);
+        $this->assertStringNotContainsString('#0 ', $apiError);
+        $this->assertStringContainsString('A bug', $bug);
+        $this->assertStringContainsString('#0 ', $bug);
     }
 
     public function test_the_version_is_the_one_of_the_installed_package(): void

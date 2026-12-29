@@ -71,6 +71,7 @@ class Application extends \Symfony\Component\Console\Application
     {
         IO::spinClear();
 
+        $original = $e;
         $e = self::prettifyException($e);
 
         // Prettify AWS credentials errors
@@ -82,7 +83,8 @@ class Application extends \Symfony\Component\Console\Application
         if (! IO::isVerbose()) {
             IO::writeln(Styles::gray('verbose logs are available by running `bref previous-logs`'));
         }
-        IO::error($e);
+        // The API explains its errors: the stack trace of the CLI would only hide the message
+        IO::error($e, logStackTrace: $e === $original);
     }
 
     /**
