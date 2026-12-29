@@ -4,6 +4,7 @@ namespace Bref\Cli\Test;
 
 use Bref\Cli\Application;
 use Bref\Cli\Helpers\DependencyAnalyzer;
+use Composer\InstalledVersions;
 use ErrorException;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\HttpClient\Exception\ClientException;
@@ -31,6 +32,16 @@ class ApplicationTest extends TestCase
         $this->assertSame($expected, Application::prettifyException($this->apiError(403, ['message' => 'This action is unauthorized.']))->getMessage());
         $this->assertSame($expected, Application::prettifyException($this->apiError(403, ['message' => '']))->getMessage());
         $this->assertSame($expected, Application::prettifyException($this->apiError(403, []))->getMessage());
+    }
+
+    public function test_the_version_is_the_one_of_the_installed_package(): void
+    {
+        $errorReporting = error_reporting();
+        $application = new Application; // registers the error handler
+        restore_error_handler();
+        error_reporting($errorReporting);
+
+        $this->assertSame('bref ' . InstalledVersions::getPrettyVersion('bref/cli'), strip_tags($application->getLongVersion()));
     }
 
     public function test_a_project_without_vendor_directory_can_be_deployed(): void
