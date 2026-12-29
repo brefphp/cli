@@ -10,6 +10,12 @@ use Symfony\Component\Console\Output\OutputInterface;
 
 class Info extends ApplicationCommand
 {
+    public function __construct(
+        private readonly ?BrefCloudClient $brefCloud = null,
+    ) {
+        parent::__construct();
+    }
+
     protected function configure(): void
     {
         $this
@@ -31,7 +37,7 @@ class Info extends ApplicationCommand
             '',
         ]);
 
-        $brefCloud = new BrefCloudClient;
+        $brefCloud = $this->brefCloud ?? new BrefCloudClient;
         $environment = $brefCloud->findEnvironment($config['team'], $appName, $environmentName);
         $environmentLink = $brefCloud->url . '/environment/' . $environment['id'];
         IO::writeln([
@@ -42,6 +48,9 @@ class Info extends ApplicationCommand
 
         if ($environment['url']) {
             IO::writeln('url: ' . "<href={$environment['url']}>" . $environment['url'] . '</>');
+        }
+        if (isset($environment['dns_target'])) {
+            IO::writeln('dns target: ' . $environment['dns_target']);
         }
 
         return 0;

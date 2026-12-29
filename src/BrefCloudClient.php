@@ -328,6 +328,7 @@ class BrefCloudClient
      *     name: string,
      *     region: string|null,
      *     url: string|null,
+     *     dns_target?: string|null,
      *     outputs: array<string, string>,
      *     app: array{id: int, name: string},
      *     aws_account_id: int|null,
@@ -338,7 +339,7 @@ class BrefCloudClient
      */
     public function findEnvironment(string $teamSlug, string $appName, string $environment): array
     {
-        /** @var array{id: int, name: string, region: string|null, url: string|null, outputs: array<string, string>, app: array{id: int, name: string}, aws_account_id: int|null} $result */
+        /** @var array{id: int, name: string, region: string|null, url: string|null, dns_target?: string|null, outputs: array<string, string>, app: array{id: int, name: string}, aws_account_id: int|null} $result */
         $result = $this->client->request('GET', '/api/v1/environments/find?' . http_build_query([
             'teamSlug' => $teamSlug,
             'appName' => $appName,
