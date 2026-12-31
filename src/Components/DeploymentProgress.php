@@ -6,6 +6,8 @@ use Bref\Cli\BrefCloudClient;
 use Bref\Cli\Cli\IO;
 use Bref\Cli\Cli\Styles;
 use Exception;
+use Symfony\Contracts\HttpClient\Exception\ClientExceptionInterface;
+use Symfony\Contracts\HttpClient\Exception\ExceptionInterface;
 use function Amp\delay;
 
 /**
@@ -13,8 +15,12 @@ use function Amp\delay;
  */
 class DeploymentProgress
 {
+    /**
+     * @param int $maxUnreachableSeconds How long to retry when Bref Cloud does not return the status of the deployment.
+     */
     public function __construct(
         private readonly BrefCloudClient $brefCloud,
+        private readonly int $maxUnreachableSeconds = 120,
     ) {}
 
     /**
@@ -30,9 +36,34 @@ class DeploymentProgress
         $deployLogs = [];
         $spinnerMessage = null;
         $url = null;
+        $unreachableSince = null;
+        $lastError = null;
 
-        while (time() < $deadline) {
-            $deployment = $this->brefCloud->getDeployment($deploymentId);
+        // When requests fail, the retries go past the deadline: the deployment may have finished in the meantime
+        while (time() < $deadline || $unreachableSince !== null) {
+            try {
+                $deployment = $this->brefCloud->getDeployment($deploymentId);
+                $unreachableSince = null;
+                $lastError = null;
+            } catch (ExceptionInterface $e) {
+                // Other client errors are permanent, e.g. the token was revoked
+                if ($e instanceof ClientExceptionInterface && $e->getResponse()->getStatusCode() !== 429) {
+                    throw $e;
+                }
+                // The deployment keeps running in Bref Cloud: a failed request says nothing about it
+                $error = rtrim($e->getMessage(), '.');
+                if ($error !== $lastError) {
+                    IO::verbose("Could not get the status of the deployment, retrying: $error");
+                    $lastError = $error;
+                }
+                $unreachableSince ??= time();
+                if (time() - $unreachableSince >= $this->maxUnreachableSeconds) {
+                    IO::spinError('unknown status');
+                    throw new Exception("Could not get the status of the deployment from Bref Cloud: $error. The deployment may still be running, or be finished: check it with `bref deployments:show $deploymentId`.", 0, $e);
+                }
+                delay(1);
+                continue;
+            }
             $url = $deployment['url'];
 
             if ($deployment['status'] === 'deploying') {
